@@ -1,7 +1,53 @@
-# INFT 6000 HW2 — Distributed AMQP Messaging Cluster
+# Distributed AMQP Messaging Cluster
 
-A 3-node **RabbitMQ 4.1** cluster with **Raft-replicated quorum queues**, **Prometheus + Grafana**
-monitoring, resilient **Go** producer/consumer test clients, and an automated **chaos + benchmark** suite.
+A fault-tolerant 3-node RabbitMQ cluster with Raft-replicated quorum queues, resilient Go clients, and an automated chaos and benchmark suite that checks for message loss under node crashes and network partitions.
+
+*Team project for INFT 6000 Principles of Distributed Systems (Homework 2).*
+
+## What it does
+
+- Runs a 3-node **RabbitMQ 4.1** cluster (Docker Compose) with **quorum queues** (Raft, majority commit), `pause_minority` partition handling, and a dead-letter queue for poison messages.
+- **Go producer**: multiple workers, publisher confirms with a bounded in-flight window, failover across nodes, re-publishing of unconfirmed messages, and socket write deadlines so black-holed connections fail fast.
+- **Go consumer**: manual acks, failover with switch-back to a preferred node, idempotent processing (deduplication by producer and sequence number), and loss and ordering validation.
+- **Chaos suite**: 7 failure scenarios, including node crash, leader crash, silent partition, quorum loss, and rolling and full restarts. Benchmarks cover throughput, message size, prefetch, and latency under load.
+- **Monitoring**: Prometheus alert rules and a provisioned Grafana dashboard, plus `clustermon`, a 250 ms leader and availability poller.
+
+Results from [`docs/REPORT.md`](docs/REPORT.md), measured on a single laptop:
+- 8/8 failure scenarios with zero loss of confirmed messages (916,000 messages in total).
+- Peak confirmed publish throughput: 58,185 msg/s (8 workers, confirm window 512, 512 B persistent).
+- End-to-end p99 latency of 6.1 ms at 2,000 msg/s.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    P["Go producer<br/>(N workers, confirms)"] -->|AMQP| R1
+    P --> R2
+    P --> R3
+    subgraph Cluster["RabbitMQ cluster (quorum queue, Raft)"]
+        R1[rabbit1] <--> R2[rabbit2] <--> R3[rabbit3]
+        R1 <--> R3
+    end
+    R1 --> C["Go consumer<br/>(manual ack, dedup)"]
+    R2 --> C
+    R3 --> C
+    R1 & R2 & R3 -->|/metrics| PR[Prometheus] --> G[Grafana]
+    M[clustermon] -.->|mgmt API| Cluster
+```
+
+The full design document and C4 diagrams are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Tech stack
+
+Go 1.22 (`rabbitmq/amqp091-go`), RabbitMQ 4.1, Docker Compose, Prometheus, Grafana, Bash (chaos and benchmark scripts), Python (charts and report generation), PlantUML (C4).
+
+## Team and my role
+
+Team members: <!-- TODO: list names -->
+
+My contributions: <!-- TODO: e.g. initial producer/consumer implementation, consumer failover logic, ... -->
+
+## Deliverables
 
 | Deliverable (assignment §2) | Where |
 |---|---|
